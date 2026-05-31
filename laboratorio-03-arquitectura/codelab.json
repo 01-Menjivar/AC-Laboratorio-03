@@ -1,0 +1,22 @@
+{
+  "environment": "web",
+  "format": "html",
+  "prefix": "https://storage.googleapis.com",
+  "mainga": "UA-49880327-14",
+  "updated": "2026-05-31T15:16:56-06:00",
+  "id": "laboratorio-03-arquitectura",
+  "duration": 0,
+  "title": "Laboratorio 3: Instrucciones de Salto y Comparación en Ensamblador x86",
+  "authors": "Oscar Menjivar",
+  "summary": "Laboratorio 03 - Instrucciones de Salto y Comparación en Ensamblador x86",
+  "source": "README.md",
+  "theme": "",
+  "status": [
+    "published"
+  ],
+  "category": [
+    "ensamblador"
+  ],
+  "tags": [],
+  "url": "laboratorio-03-arquitectura"
+}

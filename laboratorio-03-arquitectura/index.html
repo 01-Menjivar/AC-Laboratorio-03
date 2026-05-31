@@ -1,0 +1,463 @@
+
+<!doctype html>
+
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, minimum-scale=1.0, initial-scale=1.0, user-scalable=yes">
+  <meta name="theme-color" content="#4F7DC9">
+  <meta charset="UTF-8">
+  <title>Laboratorio 3: Instrucciones de Salto y Comparación en Ensamblador x86</title>
+  <link rel="stylesheet" href="//fonts.googleapis.com/css?family=Source+Code+Pro:400|Roboto:400,300,400italic,500,700|Roboto+Mono">
+  <link rel="stylesheet" href="//fonts.googleapis.com/icon?family=Material+Icons">
+  <link rel="stylesheet" href="https://storage.googleapis.com/claat-public/codelab-elements.css">
+  <style>
+    .success {
+      color: #1e8e3e;
+    }
+    .error {
+      color: red;
+    }
+  </style>
+</head>
+<body>
+  <google-codelab-analytics gaid="UA-49880327-14" ga4id=""></google-codelab-analytics>
+  <google-codelab codelab-gaid=""
+                  codelab-ga4id=""
+                  id="laboratorio-03-arquitectura"
+                  title="Laboratorio 3: Instrucciones de Salto y Comparación en Ensamblador x86"
+                  environment="web"
+                  feedback-link="">
+    
+      <google-codelab-step label="Objetivos" duration="0">
+        <p>En este laboratorio vamos a explorar cómo el procesador toma decisiones y altera el flujo de ejecución a bajo nivel. Al terminarlo, habremos logrado:</p>
+<ul>
+<li>Comprender cómo la instrucción <code>CMP</code> afecta los <code>flags</code> del procesador sin producir un resultado visible.</li>
+<li>Aplicar instrucciones de salto condicional sin signo (<code>JA</code>, <code>JAE</code>, <code>JB</code>, <code>JBE</code>, <code>JE</code>, <code>JNE</code>) para comparar números positivos.</li>
+<li>Aplicar instrucciones de salto condicional con signo (<code>JG</code>, <code>JGE</code>, <code>JL</code>, <code>JLE</code>) para comparar números que pueden ser negativos.</li>
+<li>Usar saltos por bandera (<code>JZ</code>, <code>JNZ</code>, <code>JC</code>, <code>JNC</code>) para reaccionar directamente al estado del procesador.</li>
+<li>Controlar el flujo de forma incondicional mediante <code>JMP</code>, y estructurar el código con subrutinas usando el par <code>CALL</code> / <code>RET</code>.</li>
+</ul>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Conexión con el laboratorio anterior" duration="0">
+        <p>En el laboratorio anterior aprendimos que las operaciones aritméticas (<code>ADD</code>, <code>SUB</code>, <code>MUL</code>, <code>DIV</code>) actualizan automáticamente el registro de <code>flags</code> del procesador. Allí vimos que el <code>Zero Flag</code> se activa cuando el resultado es cero, el <code>Carry Flag</code> cuando hay desbordamiento, y así sucesivamente.</p>
+<p>Las instrucciones de salto y comparación son exactamente la otra mitad de esa historia: son las instrucciones que leen esos <code>flags</code> y deciden qué hacer con ellos. Sin saltos, nuestros programas serían una lista lineal de instrucciones sin ninguna capacidad de tomar decisiones. Con ellos, podemos implementar estructuras equivalentes a <code>if</code>, <code>while</code> y llamadas a función que conocemos de los lenguajes de alto nivel.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="La instrucción de comparación — CMP" duration="0">
+        <p>Antes de saltar, necesitamos comparar. La instrucción <code>CMP</code> es el puente entre la aritmética y el control de flujo.</p>
+<pre><code language="language-nasm" class="language-nasm">CMP destino, fuente   ; actualiza flags según (destino - fuente), sin guardar el resultado
+</code></pre>
+<p>Internamente, <code>CMP</code> realiza exactamente la misma resta que <code>SUB</code>, con una diferencia fundamental: el resultado nunca se escribe en ningún registro. Lo único que cambia son los <code>flags</code>.</p>
+<table>
+<tr><td colspan="1" rowspan="1"><p>Flag</p>
+</td><td colspan="1" rowspan="1"><p>Cuándo se activa tras <code>CMP destino, fuente</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>ZF</code></p>
+</td><td colspan="1" rowspan="1"><p><code>destino</code> y <code>fuente</code> son iguales</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>CF</code></p>
+</td><td colspan="1" rowspan="1"><p><code>destino</code> es menor que <code>fuente</code> en sin signo</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>SF</code></p>
+</td><td colspan="1" rowspan="1"><p>El resultado de la resta tiene su bit más significativo en 1</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>OF</code></p>
+</td><td colspan="1" rowspan="1"><p>La resta produjo un desbordamiento aritmético con signo</p>
+</td></tr>
+</table>
+<p>Veamos un ejemplo sencillo. Si queremos saber si <code>AX</code> y <code>BX</code> contienen el mismo valor:</p>
+<pre><code language="language-nasm" class="language-nasm">MOV AX, 42
+MOV BX, 42
+CMP AX, BX    ; AX - BX = 0  →  ZF = 1
+</code></pre>
+<p>Ahora <code>ZF</code> vale 1, y cualquier instrucción de salto que consulte ese flag lo encontrará activo. El contenido de <code>AX</code> no cambió.</p>
+<p>Pensar en <code>CMP</code> como un <code>SUB</code> que trabaja en silencio nos ayuda a entender qué flag quedará activado para cada relación entre los operandos.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Instrucciones de salto condicional sin signo" duration="0">
+        <p>Estas instrucciones se usan cuando los valores que comparamos son números sin signo (siempre positivos o cero). Sus nombres usan las palabras Above (mayor) y Below (menor) para distinguirlos de los saltos con signo.</p>
+<p>Tras ejecutar <code>CMP destino, fuente</code>, las instrucciones de esta familia preguntan:</p>
+<table>
+<tr><td colspan="1" rowspan="1"><p>Instrucción</p>
+</td><td colspan="1" rowspan="1"><p>Significado</p>
+</td><td colspan="1" rowspan="1"><p>Condición de salto</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JA</code></p>
+</td><td colspan="1" rowspan="1"><p>Jump if Above</p>
+</td><td colspan="1" rowspan="1"><p><code>destino > fuente</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JAE</code></p>
+</td><td colspan="1" rowspan="1"><p>Jump if Above or Equal</p>
+</td><td colspan="1" rowspan="1"><p><code>destino ≥ fuente</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JB</code></p>
+</td><td colspan="1" rowspan="1"><p>Jump if Below</p>
+</td><td colspan="1" rowspan="1"><p><code>destino < fuente</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JBE</code></p>
+</td><td colspan="1" rowspan="1"><p>Jump if Below or Equal</p>
+</td><td colspan="1" rowspan="1"><p><code>destino ≤ fuente</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JE</code></p>
+</td><td colspan="1" rowspan="1"><p>Jump if Equal</p>
+</td><td colspan="1" rowspan="1"><p><code>destino = fuente</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JNE</code></p>
+</td><td colspan="1" rowspan="1"><p>Jump if Not Equal</p>
+</td><td colspan="1" rowspan="1"><p><code>destino ≠ fuente</code></p>
+</td></tr>
+</table>
+<h2 is-upgraded>Ejemplo — clasificar un número</h2>
+<p>Queremos saber si el valor en <code>AL</code> es menor que 100. Si lo es, guardamos la letra <code>'L'</code> en la dirección de memoria <code>[200H]</code>:</p>
+<pre><code language="language-nasm" class="language-nasm">MOV AL, 75d
+
+CMP AL, 100d
+JAE fin            ; Si AL ≥ 100, saltamos al final
+MOV byte[200H], &#39;L&#39; ; Si es menor, se ejecuta esta línea
+
+fin:
+    INT 20H
+</code></pre>
+<p>Como <code>AL</code> = 75, la comparación produce <code>CF</code> = 1 (75 necesitó préstamo para restarle 100), por lo que la condición de <code>JAE</code> no se cumple y la ejecución continúa con la siguiente instrucción, guardando <code>'L'</code> en la memoria.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Instrucciones de salto condicional con signo" duration="0">
+        <p>Cuando los valores comparados pueden ser negativos, debemos usar las instrucciones con signo. Sus nombres usan Greater (mayor) y Less (menor) en lugar de Above y Below.</p>
+<p>La diferencia técnica es que estas instrucciones consultan la combinación de <code>SF</code> y <code>OF</code> en lugar de <code>CF</code>:</p>
+<table>
+<tr><td colspan="1" rowspan="1"><p>Instrucción</p>
+</td><td colspan="1" rowspan="1"><p>Significado</p>
+</td><td colspan="1" rowspan="1"><p>Condición de salto</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JG</code></p>
+</td><td colspan="1" rowspan="1"><p>Jump if Greater</p>
+</td><td colspan="1" rowspan="1"><p><code>destino > fuente</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JGE</code></p>
+</td><td colspan="1" rowspan="1"><p>Jump if Greater or Equal</p>
+</td><td colspan="1" rowspan="1"><p><code>destino ≥ fuente</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JL</code></p>
+</td><td colspan="1" rowspan="1"><p>Jump if Less</p>
+</td><td colspan="1" rowspan="1"><p><code>destino < fuente</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JLE</code></p>
+</td><td colspan="1" rowspan="1"><p>Jump if Less or Equal</p>
+</td><td colspan="1" rowspan="1"><p><code>destino ≤ fuente</code></p>
+</td></tr>
+</table>
+<h2 is-upgraded>¿Por qué importa la distinción?</h2>
+<p>Consideremos el valor <code>11111110b</code> en un registro de 8 bits. Sin signo vale 254; con signo (complemento a dos) vale -2. Un <code>JA</code> lo trataría como 254 y concluiría que es mayor que 10. Un <code>JG</code> lo trataría como -2 y concluiría que es menor que 10. Usar la instrucción equivocada produce resultados silenciosamente incorrectos.</p>
+<h2 is-upgraded>Ejemplo — valor con signo</h2>
+<p>Queremos verificar si el contenido de <code>AL</code> (tratado como número con signo) es negativo. Si lo es, guardamos <code>'N'</code> en la dirección de memoria <code>[200H]</code>:</p>
+<pre><code language="language-nasm" class="language-nasm">MOV AL, -5d     ; En 8 bits con signo: FBh
+
+CMP AL, 0
+JGE fin         ; Si AL ≥ 0 con signo, saltamos al final
+MOV byte[200H], &#39;N&#39;
+
+fin:
+    INT 20H
+</code></pre>
+<p>Como <code>AL</code> contiene un número negativo, la comparación activa flags que causan que <code>JGE</code> (mayor o igual) no tome el salto. Por lo tanto, se ejecuta la línea que escribe <code>'N'</code> en memoria.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Instrucciones de salto por bandera" duration="0">
+        <p>Estas instrucciones verifican directamente el estado de un flag específico, sin necesidad de pasar por <code>CMP</code>. Son especialmente útiles después de operaciones aritméticas que ya actualizaron los flags como efecto secundario.</p>
+<table>
+<tr><td colspan="1" rowspan="1"><p>Instrucción</p>
+</td><td colspan="1" rowspan="1"><p>Flag evaluado</p>
+</td><td colspan="1" rowspan="1"><p>Salta cuando...</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JZ</code></p>
+</td><td colspan="1" rowspan="1"><p><code>ZF</code></p>
+</td><td colspan="1" rowspan="1"><p>El resultado fue cero</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JNZ</code></p>
+</td><td colspan="1" rowspan="1"><p><code>ZF</code></p>
+</td><td colspan="1" rowspan="1"><p>El resultado no fue cero</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JC</code></p>
+</td><td colspan="1" rowspan="1"><p><code>CF</code></p>
+</td><td colspan="1" rowspan="1"><p>Hubo acarreo o préstamo</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JNC</code></p>
+</td><td colspan="1" rowspan="1"><p><code>CF</code></p>
+</td><td colspan="1" rowspan="1"><p>No hubo acarreo ni préstamo</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JO</code></p>
+</td><td colspan="1" rowspan="1"><p><code>OF</code></p>
+</td><td colspan="1" rowspan="1"><p>Hubo desbordamiento con signo</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JNO</code></p>
+</td><td colspan="1" rowspan="1"><p><code>OF</code></p>
+</td><td colspan="1" rowspan="1"><p>No hubo desbordamiento</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JS</code></p>
+</td><td colspan="1" rowspan="1"><p><code>SF</code></p>
+</td><td colspan="1" rowspan="1"><p>El resultado es negativo</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JNS</code></p>
+</td><td colspan="1" rowspan="1"><p><code>SF</code></p>
+</td><td colspan="1" rowspan="1"><p>El resultado es positivo o cero</p>
+</td></tr>
+</table>
+<h2 is-upgraded>Ejemplo — detectar acarreo tras una suma</h2>
+<p>Queremos registrar si ocurre un acarreo (desbordamiento sin signo) tras realizar una suma. Si hubo acarreo, guardamos <code>'O'</code> en la dirección <code>[200H]</code>:</p>
+<pre><code language="language-nasm" class="language-nasm">MOV AL, 200d
+MOV BL, 100d
+ADD AL, BL          ; 200 + 100 = 300 (excede 8 bits, CF = 1)
+
+JNC fin             ; Si no hubo acarreo (CF=0), saltamos al final
+MOV byte[200H], &#39;O&#39; ; Si hubo acarreo, guardamos &#39;O&#39;
+
+fin:
+    INT 20H
+</code></pre>
+<h2 is-upgraded>Ejemplo — bucle con JNZ</h2>
+<p>Un patrón muy común en ensamblador es usar <code>DEC</code> seguido de <code>JNZ</code> para crear bucles de conteo. <code>DEC</code> actualiza <code>ZF</code> automáticamente cuando llega a cero:</p>
+<pre><code language="language-nasm" class="language-nasm">MOV CX, 5       ; contador
+
+bucle:
+    ; cuerpo del bucle (aquí iría el trabajo real)
+    DEC CX
+    JNZ bucle   ; si CX ≠ 0, repetir
+    INT 20H
+</code></pre>
+<p>El bucle se ejecuta exactamente 5 veces. Cuando <code>CX</code> llega a 0, <code>DEC</code> activa <code>ZF</code> y <code>JNZ</code> ya no salta.</p>
+<p><code>JZ</code> y <code>JE</code> verifican exactamente el mismo flag (<code>ZF</code>), y son instrucciones intercambiables a nivel de hardware. La convención es usar <code>JE</code> cuando venimos de un <code>CMP</code> (semánticamente comparamos igualdad) y <code>JZ</code> cuando venimos de una operación aritmética (semánticamente preguntamos si llegó a cero).</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Instrucciones de salto incondicional" duration="0">
+        <p>Ya cubrimos los saltos condicionales, pero también necesitamos instrucciones que salten siempre, sin importar el estado de los flags. Esto nos permite unir bloques de código y crear funciones.</p>
+<h2 is-upgraded>Salto directo — JMP</h2>
+<p><code>JMP</code> transfiere el control a la etiqueta indicada de forma inmediata e incondicional. No guarda ninguna dirección de retorno; simplemente mueve el puntero de instrucción.</p>
+<pre><code language="language-nasm" class="language-nasm">JMP nombre_etiqueta   ; salta siempre a nombre_etiqueta
+</code></pre>
+<p>Lo utilizamos para crear bucles infinitos controlados, saltar bloques de código que no aplican en cierta condición, o conectar secciones del programa.</p>
+<pre><code language="language-nasm" class="language-nasm">    MOV AX, 0
+inicio:
+    INC AX
+    CMP AX, 10
+    JE  fin          ; si AX = 10, salir
+    JMP inicio       ; si no, repetir
+fin:
+    INT 20H
+</code></pre>
+<p>En este fragmento, <code>JMP inicio</code> garantiza que el bucle se repita hasta que la condición <code>JE fin</code> lo interrumpa.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Práctica Guiada" duration="0">
+        <h2 is-upgraded>El Traductor de Calificaciones</h2>
+<p>Descripción: Desarrollaremos un programa que tome una calificación numérica (un número sin signo entre 0 y 100) y la clasifique en una escala de letras: A (nota mayor o igual a 90), B (nota mayor o igual a 80), C (nota mayor o igual a 70) o F (nota menor a 70). Registraremos la letra correspondiente en la dirección de memoria <code>[200H]</code>.</p>
+<p>La explicación paso a paso de este ejercicio y la construcción de su código de solución se detallan en el video de explicación disponible en la plataforma Moodle.</p>
+<p><strong>Valores de prueba y resultados esperados para validar tu programa:</strong></p>
+<table>
+<tr><td colspan="1" rowspan="1"><p>Nota inicial (<code>AL</code>)</p>
+</td><td colspan="1" rowspan="1"><p>Letra esperada en <code>[200H]</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>95d</code></p>
+</td><td colspan="1" rowspan="1"><p><code>'A'</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>82d</code></p>
+</td><td colspan="1" rowspan="1"><p><code>'B'</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>74d</code></p>
+</td><td colspan="1" rowspan="1"><p><code>'C'</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>50d</code></p>
+</td><td colspan="1" rowspan="1"><p><code>'F'</code></p>
+</td></tr>
+</table>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Tabla de referencia rápida" duration="0">
+        <h2 is-upgraded>Comparación</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p>Instrucción</p>
+</td><td colspan="1" rowspan="1"><p>Operación</p>
+</td><td colspan="1" rowspan="1"><p>Resultado</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>CMP destino, fuente</code></p>
+</td><td colspan="1" rowspan="1"><p><code>destino - fuente</code></p>
+</td><td colspan="1" rowspan="1"><p>Actualiza <code>ZF</code>, <code>CF</code>, <code>SF</code>, <code>OF</code></p>
+</td></tr>
+</table>
+<h2 is-upgraded>Saltos sin signo</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p>Instrucción</p>
+</td><td colspan="1" rowspan="1"><p>Salta si...</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JA</code></p>
+</td><td colspan="1" rowspan="1"><p>destino &gt; fuente</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JAE</code></p>
+</td><td colspan="1" rowspan="1"><p>destino ≥ fuente</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JB</code></p>
+</td><td colspan="1" rowspan="1"><p>destino &lt; fuente</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JBE</code></p>
+</td><td colspan="1" rowspan="1"><p>destino ≤ fuente</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JE</code></p>
+</td><td colspan="1" rowspan="1"><p>destino = fuente</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JNE</code></p>
+</td><td colspan="1" rowspan="1"><p>destino ≠ fuente</p>
+</td></tr>
+</table>
+<h2 is-upgraded>Saltos con signo</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p>Instrucción</p>
+</td><td colspan="1" rowspan="1"><p>Salta si...</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JG</code></p>
+</td><td colspan="1" rowspan="1"><p>destino &gt; fuente</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JGE</code></p>
+</td><td colspan="1" rowspan="1"><p>destino ≥ fuente</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JL</code></p>
+</td><td colspan="1" rowspan="1"><p>destino &lt; fuente</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JLE</code></p>
+</td><td colspan="1" rowspan="1"><p>destino ≤ fuente</p>
+</td></tr>
+</table>
+<h2 is-upgraded>Saltos por bandera y saltos incondicionales</h2>
+<table>
+<tr><td colspan="1" rowspan="1"><p>Instrucción</p>
+</td><td colspan="1" rowspan="1"><p>Descripción</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JZ</code></p>
+</td><td colspan="1" rowspan="1"><p>Salta si <code>ZF</code>=1</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JNZ</code></p>
+</td><td colspan="1" rowspan="1"><p>Salta si <code>ZF</code>=0</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JC</code></p>
+</td><td colspan="1" rowspan="1"><p>Salta si <code>CF</code>=1</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JNC</code></p>
+</td><td colspan="1" rowspan="1"><p>Salta si <code>CF</code>=0</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JS</code></p>
+</td><td colspan="1" rowspan="1"><p>Salta si <code>SF</code>=1</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JNS</code></p>
+</td><td colspan="1" rowspan="1"><p>Salta si <code>SF</code>=0</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JO</code></p>
+</td><td colspan="1" rowspan="1"><p>Salta si <code>OF</code>=1</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JNO</code></p>
+</td><td colspan="1" rowspan="1"><p>Salta si <code>OF</code>=0</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>JMP etiqueta</code></p>
+</td><td colspan="1" rowspan="1"><p>Salta siempre, sin condición</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>CALL etiqueta</code></p>
+</td><td colspan="1" rowspan="1"><p>Salta a subrutina guardando dirección de retorno</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>RET</code></p>
+</td><td colspan="1" rowspan="1"><p>Regresa al punto del <code>CALL</code> correspondiente</p>
+</td></tr>
+</table>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Ejercicios e Indicaciones de entrega" duration="0">
+        <h2 is-upgraded>Ejercicio 1 — Termómetro</h2>
+<p>Diseña un programa que clasifique una temperatura (que puede ser bajo cero) en tres rangos: Frío (menor a 0), Templado (de 0 a 25 inclusive) y Caliente (mayor a 25).</p>
+<p>Estructura el código usando una subrutina <code>clasificar</code> que haga el trabajo y devuelva en un registro el carácter correspondiente:</p>
+<ul>
+<li><code>'F'</code> para Frío.</li>
+<li><code>'T'</code> para Templado.</li>
+<li><code>'C'</code> para Caliente.</li>
+</ul>
+<p>El programa principal debe definir la temperatura de prueba, llamar a la subrutina y guardar la letra final en <code>[200H]</code>.</p>
+<p><strong>Valores de prueba y resultados esperados:</strong></p>
+<table>
+<tr><td colspan="1" rowspan="1"><p>Temperatura inicial</p>
+</td><td colspan="1" rowspan="1"><p>Carácter esperado en <code>[200H]</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>-5d</code></p>
+</td><td colspan="1" rowspan="1"><p><code>'F'</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>15d</code></p>
+</td><td colspan="1" rowspan="1"><p><code>'T'</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>30d</code></p>
+</td><td colspan="1" rowspan="1"><p><code>'C'</code></p>
+</td></tr>
+</table>
+<h2 is-upgraded>Ejercicio 2 — Acumulador con Freno</h2>
+<p>Implementa un acumulador que comience en 0 y sume de 7 en 7 en cada vuelta. El ciclo tiene que romperse de forma automática en cuanto la suma acumulada sea mayor a 40.</p>
+<p>Usa subrutinas para ordenar tu código, incluyendo al menos:</p>
+<ul>
+<li><code>clean</code>: para poner en cero los registros necesarios antes de empezar.</li>
+<li><code>acumular</code>: para correr el bucle y la suma.</li>
+</ul>
+<p>Al terminar, el programa debe dejar el acumulado final en <code>[200H]</code> y el número de vueltas dadas en <code>[202H]</code>.</p>
+<p><strong>Resultados esperados al finalizar la ejecución:</strong></p>
+<table>
+<tr><td colspan="1" rowspan="1"><p>Dirección de memoria</p>
+</td><td colspan="1" rowspan="1"><p>Valor final esperado</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>[200H]</code> (Acumulado)</p>
+</td><td colspan="1" rowspan="1"><p><code>42d</code> (o <code>2Ah</code>)</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>[202H]</code> (Vueltas)</p>
+</td><td colspan="1" rowspan="1"><p><code>6d</code> (o <code>06h</code>)</p>
+</td></tr>
+</table>
+<h2 is-upgraded>Entrega</h2>
+<p>Sube tus archivos a Moodle en la sección &#34;Labo 3 (Sección x)&#34;.</p>
+<p>Requisitos obligatorios:</p>
+<ol type="1">
+<li>Sube los archivos de código fuente con los nombres correspondientes: <ul>
+<li>Ejercicio 1: <code>uno[NombreApellido].asm</code> (Ejemplo: <code>unoOscarMenjivar.asm</code>)</li>
+<li>Ejercicio 2: <code>dos[NombreApellido].asm</code> (Ejemplo: <code>dosOscarMenjivar.asm</code>)</li>
+</ul>
+</li>
+</ol>
+
+
+      </google-codelab-step>
+    
+  </google-codelab>
+
+  <script src="https://storage.googleapis.com/claat-public/native-shim.js"></script>
+  <script src="https://storage.googleapis.com/claat-public/custom-elements.min.js"></script>
+  <script src="https://storage.googleapis.com/claat-public/prettify.js"></script>
+  <script src="https://storage.googleapis.com/claat-public/codelab-elements.js"></script>
+  <script src="//support.google.com/inapp/api.js"></script>
+  <script>
+      const fabs = document.querySelector("#fabs");
+      const done = document.querySelector("#done");
+      const codelabNavButtons = document.querySelector("#codelab-nav-buttons");
+      const arrowBack = document.querySelector("#arrow-back");
+      fabs.removeChild(done);
+      codelabNavButtons.removeChild(arrowBack);
+    </script>
+</body>
+</html>
